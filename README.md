@@ -2,6 +2,8 @@
 
 Proof of concept for the iQOO Builders Cup 2026 (Smart Education track).
 
+**Demo film (1:49):** https://youtu.be/1e8qiEZODK8 &nbsp;·&nbsp; **Pitch deck:** [docs/Paath_pitch_deck.pdf](docs/Paath_pitch_deck.pdf)
+
 Point the phone at any printed page and press **Start reading**. While the child reads aloud,
 each word on the photo lights up: **green** = read correctly, **red** = misread, **grey** = skipped.
 Paath shows words correct, accuracy and **WCPM** (words correct per minute, the NIPUN Bharat
