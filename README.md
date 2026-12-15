@@ -36,7 +36,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 On first run, tap **Get English voice model** (36 MB) or switch to हिंदी and get the Hindi model (42 MB).
 
-## First test on a phone (not yet done)
+## Testing on a phone
+
+**2026-12-15, OnePlus 15R (Android 16, ColorOS 17):** permissions, camera preview, English model
+download, on-device OCR of a printed page, and live green marking of words read aloud all work.
+Still to check: the items below from step 2 on.
 
 1. Download the English model, photograph a page of an English book, and read 2–3 sentences
    aloud. Check that words turn green **in sequence**. Vosk should accept a grammar of single
