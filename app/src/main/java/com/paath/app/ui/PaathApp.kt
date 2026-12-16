@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +65,7 @@ fun PaathApp(state: ReadingState, onEvent: (ReadingEvent) -> Unit) {
                     Text("Reading the page…")
                 }
                 Stage.PAGE -> PageScreen(state, onEvent)
+                Stage.COACH -> CoachScreen(state, onEvent)
             }
         }
     }
@@ -84,7 +86,7 @@ private fun Header(state: ReadingState, onEvent: (ReadingEvent) -> Unit) {
                         selected = state.language == language,
                         onClick = { onEvent(ReadingEvent.SelectLanguage(language)) },
                         shape = SegmentedButtonDefaults.itemShape(index, ReadingLanguage.entries.size),
-                        enabled = !state.isListening,
+                        enabled = !state.isListening && state.stage != Stage.COACH,
                     ) { Text(language.label) }
                 }
             }
@@ -128,6 +130,13 @@ private fun PageScreen(state: ReadingState, onEvent: (ReadingEvent) -> Unit) {
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         ScorePanel(state.score, totalWords = page.words.size, isListening = state.isListening)
+        val score = state.score
+        if (!state.isListening && score != null && score.errorWords.isNotEmpty()) {
+            FilledTonalButton(
+                onClick = { onEvent(ReadingEvent.OpenCoach) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) { Text("Practise these words with the coach") }
+        }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),

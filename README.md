@@ -23,18 +23,32 @@ airplane mode.
    words to page words on every speech update, and marks each word correct, misread, skipped or
    not yet reached. Repeats and noise count as extra words and don't mark anything wrong.
 4. **Scoring.** `align/Scorer.kt` computes words correct, accuracy and WCPM.
+5. **Practice coach (assess → practise → reassess).** After a reading with mistakes, *Practise
+   these words* opens the coach (`coach/`). It picks the misread and skipped words the speech
+   model can actually hear (`asr/Vocabulary.kt`). Qwen3-1.7B (int4) runs on the phone through
+   LiteRT-LM (`llm/`) and writes one line of praise, one question about the page, and a
+   three-sentence story that uses exactly those words. The story is rejected unless it contains
+   every target word and only words the speech model knows. If it fails twice, or the AI coach
+   isn't downloaded, a built-in story is used instead. The phone's text-to-speech reads the
+   praise aloud, and the child taps a word to hear it. The child then reads the story aloud and
+   is re-scored: "Now: 3 of 4 words right". The model loads only when the coach opens and is
+   freed when it closes, so reading a page never has it in memory.
 
 ## Build
 
 Requires JDK 17 and the Android SDK (API 35).
 
 ```
-./gradlew testDebugUnitTest      # aligner, normalizer, scorer, grammar tests
+./gradlew testDebugUnitTest      # aligner, normalizer, scorer, grammar and coach tests
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 On first run, tap **Get English voice model** (36 MB) or switch to हिंदी and get the Hindi model (42 MB).
+The AI coach is a separate one-time download of 977 MB, offered inside the coach. It needs a
+64-bit ARM phone. The file is fetched from a pinned Hugging Face revision, resumes if the
+connection drops, and is checked against its SHA-256. Without it the coach still works with
+built-in stories.
 
 ## Testing on a phone
 
@@ -49,9 +63,17 @@ Still to check: the items below from step 2 on.
 3. Repeat in हिंदी with a Hindi textbook page (Devanagari OCR + Hindi model).
 4. Turn on airplane mode and repeat step 1: everything should still work.
 5. Note the WCPM against a stopwatch count, and how long the model takes to load on Start.
+6. After a reading with mistakes, open the coach. Check the built-in practice first, then
+   download the AI coach and time how long the story takes to appear. Read the story and check
+   the before/after result.
+
+**Coach prompt check on a PC (2026-12-16, LiteRT-LM CLI, CPU):** English replies follow the
+format and use every target word (about 25 s on a laptop CPU). Hindi follows the format once
+the prompt includes an example, but its praise sentence is often garbled, so in Hindi the app
+keeps the AI story and question and uses its built-in praise line.
 
 Known limits: numerals and words missing from the model's vocabulary always show as misread;
-the photo is frozen rather than live AR tracking; there's no LLM coaching yet (planned for the prototype round).
+the photo is frozen rather than live AR tracking; the coach is not yet tested on a phone.
 
 ## Open-source and third-party components
 
@@ -60,6 +82,8 @@ the photo is frozen rather than live AR tracking; there's no LLM coaching yet (p
 | [Vosk](https://github.com/alphacep/vosk-api) (`vosk-android`) | On-device streaming speech recognition | Apache-2.0 |
 | Vosk models `vosk-model-small-en-in-0.4`, `vosk-model-small-hi-0.22` ([alphacephei.com](https://alphacephei.com/vosk/models)) | English (India) and Hindi acoustic and language models | Apache-2.0 |
 | [JNA](https://github.com/java-native-access/jna) | Native bridge used by Vosk | Apache-2.0 / LGPL-2.1 |
+| [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (`litertlm-android`) | On-device LLM runtime for the coach | Apache-2.0 |
+| [Qwen3-1.7B](https://huggingface.co/litert-community/Qwen3-1.7B) (LiteRT-LM int4 build) | Coach language model, downloaded on demand | Apache-2.0 |
 | [Google ML Kit Text Recognition v2](https://developers.google.com/ml-kit/vision/text-recognition/v2) | On-device OCR (Latin + Devanagari) | ML Kit Terms of Service |
 | AndroidX (CameraX, Compose, Lifecycle), Kotlin coroutines | App framework | Apache-2.0 |
 

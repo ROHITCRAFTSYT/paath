@@ -11,6 +11,8 @@ import com.paath.app.align.Scorer
 import com.paath.app.align.WordAligner
 import com.paath.app.align.WordStatus
 import com.paath.app.asr.ModelStore
+import com.paath.app.asr.SpeechModels
+import com.paath.app.coach.CoachController
 import com.paath.app.asr.SpeechFollower
 import com.paath.app.ocr.PageReader
 import kotlinx.coroutines.Dispatchers
@@ -20,10 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.vosk.Model
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -32,12 +31,14 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
 
     private val modelStore = ModelStore(app)
     private val pageReader = PageReader()
-    private val modelLock = Mutex()
+    private val speechModels = SpeechModels(modelStore) { language ->
+        _state.update { if (it.language != language) it else it.copy(modelState = ModelState.Missing) }
+    }
 
     private val _state = MutableStateFlow(ReadingState(modelState = modelStateFor(ReadingLanguage.ENGLISH)))
     val state: StateFlow<ReadingState> = _state.asStateFlow()
 
-    private var loadedModel: Pair<ReadingLanguage, Model>? = null
+    private val coach = CoachController(app, viewModelScope, _state, speechModels)
     private var follower: SpeechFollower? = null
     private var downloadJob: Job? = null
     private var ocrJob: Job? = null
@@ -59,10 +60,27 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
             is ReadingEvent.PhotoCaptured -> readPage(event.photo)
             is ReadingEvent.CaptureFailed -> _state.update { it.copy(message = event.reason) }
             ReadingEvent.StartReading -> startReading()
-            ReadingEvent.StopReading -> finishReading()
+            ReadingEvent.StopReading -> {
+                finishReading()
+                coach.pause()
+            }
             ReadingEvent.Retake -> retake()
             ReadingEvent.DismissMessage -> _state.update { it.copy(message = null) }
+            ReadingEvent.OpenCoach -> {
+                finishReading()
+                coach.open()
+            }
+            ReadingEvent.CloseCoach -> coach.close()
+            ReadingEvent.DownloadCoachModel -> coach.downloadModel()
+            ReadingEvent.StartPractice -> coach.startPractice()
+            ReadingEvent.StopPractice -> coach.finishPractice()
+            is ReadingEvent.HearWord -> coach.hearWord(event.word)
+            ReadingEvent.HearFeedback -> coach.hearFeedback()
         }
+    }
+
+    init {
+        _state.update { it.copy(coachModel = coach.initialModelState()) }
     }
 
     private fun modelStateFor(language: ReadingLanguage): ModelState =
@@ -70,6 +88,7 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun selectLanguage(language: ReadingLanguage) {
         if (language == _state.value.language) return
+        if (_state.value.stage == Stage.COACH) coach.close()
         finishReading()
         downloadJob?.cancel()
         _state.update { it.copy(language = language, modelState = modelStateFor(language), score = null) }
@@ -137,7 +156,7 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
         val token = ++session
         startJob = viewModelScope.launch {
             val newFollower = try {
-                val model = modelFor(current.language)
+                val model = speechModels.get(current.language).model
                 withContext(Dispatchers.IO) {
                     SpeechFollower(
                         model = model,
@@ -152,7 +171,7 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             // The page, language or reading changed while the model was loading: drop this start.
-            if (token != session || _state.value.page !== page) {
+            if (token != session || _state.value.page !== page || _state.value.stage != Stage.PAGE) {
                 newFollower.stop()
                 return@launch
             }
@@ -196,10 +215,12 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
         val active = follower
         follower = null
         active?.stop()
-        if (_state.value.isListening) _state.update { it.copy(isListening = false) }
+        // The coach has its own listener; only clear the flag if this one was listening.
+        if (active != null && _state.value.isListening) _state.update { it.copy(isListening = false) }
     }
 
     private fun retake() {
+        if (_state.value.stage == Stage.COACH) coach.close()
         finishReading()
         ocrJob?.cancel()
         lastPhoto = null
@@ -208,34 +229,10 @@ class ReadingViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Loads (or reuses) the Vosk model for [language]; loading takes a second or two.
-     * A model that won't load is treated as damaged: it is deleted so it can be downloaded again.
-     */
-    private suspend fun modelFor(language: ReadingLanguage): Model = modelLock.withLock {
-        loadedModel?.let { (loadedLanguage, model) ->
-            if (loadedLanguage == language) return@withLock model
-            model.close()
-            loadedModel = null
-        }
-        val model = try {
-            withContext(Dispatchers.IO) { Model(modelStore.modelDir(language).absolutePath) }
-        } catch (e: IOException) {
-            modelStore.delete(language)
-            _state.update {
-                if (it.language != language) it else it.copy(modelState = ModelState.Missing)
-            }
-            throw IOException("The voice model was damaged. Please download it again.", e)
-        }
-        loadedModel = language to model
-        model
-    }
-
     override fun onCleared() {
         finishReading()
-        loadedModel?.second?.close()
-        loadedModel = null
         pageReader.close()
+        coach.onCleared(waitFor = listOfNotNull(startJob)) { speechModels.close() }
         super.onCleared()
     }
 }
