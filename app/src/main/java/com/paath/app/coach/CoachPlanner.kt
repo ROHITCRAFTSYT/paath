@@ -1,6 +1,7 @@
 package com.paath.app.coach
 
 import com.paath.app.ReadingLanguage
+import com.paath.app.align.TextNormalizer
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Something that answers a prompt: the on-device model, or a fake in tests. */
@@ -34,22 +35,36 @@ object CoachPlanner {
             if (!keepGoing()) return builtIn
             val reply = ask(writer, prompt) ?: return@repeat
             val parsed = CoachReply.parse(reply) ?: return@repeat
-            if (StoryCheck.accept(parsed.story, targets, isKnown)) return withSafeFeedback(parsed, builtIn, language)
+            if (StoryCheck.accept(parsed.story, targets, isKnown)) return withSafeFeedback(parsed, builtIn, language, pageWords, targets)
             if (talk == null) talk = parsed
         }
-        return talk?.let { withSafeFeedback(builtIn.copy(feedback = it.feedback, question = it.question), builtIn, language) }
+        return talk?.let {
+            withSafeFeedback(builtIn.copy(feedback = it.feedback, question = it.question), builtIn, language, pageWords, targets)
+        }
             ?: builtIn
     }
 
     /**
-     * A 1.7B model's Hindi praise is often garbled (its stories and questions hold up), so in
-     * Hindi the child hears the built-in praise line instead.
+     * Keeps the model's praise only when it can be trusted; otherwise the child hears the
+     * built-in line. A 1.7B model's Hindi praise is often garbled (its stories and questions
+     * hold up), and in English it sometimes names the wrong word ("practise the word
+     * sleeping" when sleeping was read right), so praise naming a page word that isn't a
+     * practice word is dropped.
      */
-    private fun withSafeFeedback(plan: CoachPlan, builtIn: CoachPlan, language: ReadingLanguage): CoachPlan =
-        when (language) {
-            ReadingLanguage.ENGLISH -> plan
-            ReadingLanguage.HINDI -> plan.copy(feedback = builtIn.feedback)
+    private fun withSafeFeedback(
+        plan: CoachPlan,
+        builtIn: CoachPlan,
+        language: ReadingLanguage,
+        pageWords: List<String>,
+        targets: List<String>,
+    ): CoachPlan {
+        val offTarget = pageWords.toSet() - targets.toSet() - PracticeTargets.FUNCTION_WORDS
+        val namesWrongWord = TextNormalizer.tokenize(plan.feedback).any { it in offTarget }
+        return when {
+            language == ReadingLanguage.HINDI || namesWrongWord -> plan.copy(feedback = builtIn.feedback)
+            else -> plan
         }
+    }
 
     private fun ask(writer: CoachWriter, prompt: String): String? = try {
         writer.reply(CoachPrompt.SYSTEM, prompt)

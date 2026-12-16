@@ -25,7 +25,8 @@ airplane mode.
 4. **Scoring.** `align/Scorer.kt` computes words correct, accuracy and WCPM.
 5. **Practice coach (assess → practise → reassess).** After a reading with mistakes, *Practise
    these words* opens the coach (`coach/`). It picks the misread and skipped words the speech
-   model can actually hear (`asr/Vocabulary.kt`). Qwen3-1.7B (int4) runs on the phone through
+   model can actually hear (`asr/Vocabulary.kt`), leaving out small words like "the" and "का".
+   Qwen3-1.7B (int4) runs on the phone through
    LiteRT-LM (`llm/`) and writes one line of praise, one question about the page, and a
    three-sentence story that uses exactly those words. The story is rejected unless it contains
    every target word and only words the speech model knows. If it fails twice, or the AI coach
@@ -72,8 +73,16 @@ format and use every target word (about 25 s on a laptop CPU). Hindi follows the
 the prompt includes an example, but its praise sentence is often garbled, so in Hindi the app
 keeps the AI story and question and uses its built-in praise line.
 
+**Coach on a phone (2026-12-16, OnePlus 15R, Snapdragon, Adreno 829 GPU):** the model loads in
+about 13 s (34 s the very first time, while GPU kernels are compiled and cached) and writes the
+plan in about 2 s. The full loop worked: AI story with the two missed words, read back
+"Now: 2 of 2 words right". The GPU path needs the phone's `libOpenCL.so`, which Android 12+
+only lets an app load when the manifest declares it (`<uses-native-library>`); without it the
+first reply fails, so the model now moves to the CPU if a GPU reply ever fails.
+
 Known limits: numerals and words missing from the model's vocabulary always show as misread;
-the photo is frozen rather than live AR tracking; the coach is not yet tested on a phone.
+the photo is frozen rather than live AR tracking; the coach is tested on one phone, in English
+only so far.
 
 ## Open-source and third-party components
 

@@ -20,9 +20,23 @@ class PracticeTargetsTest {
 
     @Test
     fun `picks misread and skipped words once each in page order`() {
-        val page = listOf("the", "tiger", "ran", "to", "the", "river", "tiger")
+        val page = listOf("the", "tiger", "ran", "near", "the", "river", "tiger")
         val statuses = listOf(CORRECT, MISREAD, CORRECT, SKIPPED, CORRECT, MISREAD, MISREAD)
-        assertEquals(listOf("tiger", "to", "river"), PracticeTargets.pick(page, statuses, knowsAll))
+        assertEquals(listOf("tiger", "near", "river"), PracticeTargets.pick(page, statuses, knowsAll))
+    }
+
+    @Test
+    fun `leaves out small function words that are not worth practising`() {
+        val page = listOf("the", "little", "tiger", "a", "big", "to", "river")
+        val statuses = listOf(SKIPPED, SKIPPED, CORRECT, SKIPPED, MISREAD, SKIPPED, CORRECT)
+        assertEquals(listOf("little", "big"), PracticeTargets.pick(page, statuses, knowsAll))
+    }
+
+    @Test
+    fun `leaves out Hindi function words too`() {
+        val page = listOf("बिल्ली", "का", "घर", "में", "है")
+        val statuses = List(page.size) { MISREAD }
+        assertEquals(listOf("बिल्ली", "घर"), PracticeTargets.pick(page, statuses, knowsAll))
     }
 
     @Test
@@ -35,14 +49,14 @@ class PracticeTargetsTest {
 
     @Test
     fun `caps the number of targets`() {
-        val page = listOf("a", "b", "c", "d", "e", "f", "g")
+        val page = listOf("cat", "dog", "cow", "hen", "fox", "owl", "pig")
         val statuses = List(page.size) { MISREAD }
         assertEquals(PracticeTargets.MAX_TARGETS, PracticeTargets.pick(page, statuses, knowsAll).size)
     }
 
     @Test
     fun `survives statuses shorter than the page`() {
-        assertEquals(listOf("a"), PracticeTargets.pick(listOf("a", "b"), listOf(MISREAD), knowsAll))
+        assertEquals(listOf("cat"), PracticeTargets.pick(listOf("cat", "dog"), listOf(MISREAD), knowsAll))
     }
 }
 
@@ -184,6 +198,22 @@ class CoachPlannerTest {
         val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> good })
         assertEquals(CoachSource.AI, plan.source)
         assertEquals("Well done!", plan.feedback)
+    }
+
+    @Test
+    fun `replaces praise that names a page word the child is not practising`() {
+        val wrongWord = "FEEDBACK: Let's practise the word swam.\nQUESTION: Where was the tiger?\nSTORY: The tiger saw a river. The river was big."
+        val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> wrongWord })
+        assertEquals(CoachSource.AI, plan.source)
+        assertEquals(BuiltInCoach.plan(ReadingLanguage.ENGLISH, targets).feedback, plan.feedback)
+        assertEquals("Where was the tiger?", plan.question)
+    }
+
+    @Test
+    fun `keeps praise that names only the practice words`() {
+        val onTarget = "FEEDBACK: Great try with tiger and river!\nQUESTION: Where was the tiger?\nSTORY: The tiger saw a river. The river was big."
+        val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> onTarget })
+        assertEquals("Great try with tiger and river!", plan.feedback)
     }
 
     @Test

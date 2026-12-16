@@ -2,6 +2,7 @@ package com.paath.app.coach
 
 import android.app.Application
 import android.os.SystemClock
+import android.util.Log
 import com.paath.app.CoachModelState
 import com.paath.app.CoachPhase
 import com.paath.app.CoachState
@@ -81,15 +82,16 @@ class CoachController(
                     PracticeTargets.pick(page.expected, statuses, vocabulary::contains)
                 }
                 if (targets.isEmpty()) {
-                    leave("Nothing to practise here: the missed words can't be checked by voice yet.")
+                    leave("Nothing to practise here: the missed words were small ones, or can't be checked by voice yet.")
                     return@launch
                 }
                 state.update { it.copy(coach = it.coach?.copy(targets = targets)) }
                 val plan = withContext(Dispatchers.IO) {
                     val job = coroutineContext.job
                     llmLock.withLock {
-                        val writer = loadedModel()?.let { model -> CoachWriter(model::reply) }
+                        val writer = loadedModel()?.let(::loggingWriter)
                         CoachPlanner.plan(language, page.expected, targets, vocabulary::contains, writer) { job.isActive }
+                            .also { Log.i(TAG, "Plan for $targets from ${it.source}: ${it.story}") }
                     }
                 }
                 val story = StoryText.split(plan.story)
@@ -107,8 +109,10 @@ class CoachController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
+                Log.w(TAG, "Coach could not start", e)
                 leave("Couldn't start the coach: ${e.message}")
             } catch (e: Exception) {
+                Log.w(TAG, "Coach could not start", e)
                 leave("Couldn't start the coach.")
             }
         }
@@ -118,15 +122,34 @@ class CoachController(
     private fun loadedModel(): LlmCoach? {
         llm?.let { return it }
         if (!modelStore.isSupported || !modelStore.isReady()) return null
+        val startedAt = SystemClock.elapsedRealtime()
         return try {
-            LlmCoach.load(modelStore.modelFile, app.cacheDir).also { llm = it }
+            LlmCoach.load(modelStore.modelFile, app.cacheDir).also {
+                llm = it
+                Log.i(TAG, "Model loaded in ${SystemClock.elapsedRealtime() - startedAt} ms")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // A model the runtime can't open is useless; the built-in coach takes over.
+            Log.w(TAG, "Model failed to load; using the built-in coach", e)
             null
         } catch (e: LinkageError) {
+            Log.w(TAG, "Model runtime missing; using the built-in coach", e)
             null
+        }
+    }
+
+    /** Asks [model], logging each raw reply and failure so a rejected story can be explained. */
+    private fun loggingWriter(model: LlmCoach) = CoachWriter { system, prompt ->
+        val startedAt = SystemClock.elapsedRealtime()
+        try {
+            model.reply(system, prompt).also {
+                Log.i(TAG, "Reply in ${SystemClock.elapsedRealtime() - startedAt} ms: $it")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Reply failed after ${SystemClock.elapsedRealtime() - startedAt} ms", e)
+            throw e
         }
     }
 
@@ -303,5 +326,9 @@ class CoachController(
             }
             afterRelease()
         }
+    }
+
+    private companion object {
+        const val TAG = "PaathCoach"
     }
 }

@@ -22,6 +22,9 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- The coach model's GPU path needs the phone's OpenCL driver. Since Android 12 an app
+             may load it only if declared here; without it the coach falls back to the CPU. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

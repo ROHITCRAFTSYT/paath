@@ -1,5 +1,6 @@
 package com.paath.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,8 @@ import com.paath.app.Stage
 @Composable
 fun PaathApp(state: ReadingState, onEvent: (ReadingEvent) -> Unit) {
     val snackbar = remember { SnackbarHostState() }
+    // Back from the coach returns to the page instead of closing the app.
+    BackHandler(enabled = state.stage == Stage.COACH) { onEvent(ReadingEvent.CloseCoach) }
     LaunchedEffect(state.message) {
         state.message?.let {
             snackbar.showSnackbar(it)
