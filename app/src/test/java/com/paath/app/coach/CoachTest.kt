@@ -191,13 +191,20 @@ class CoachPlannerTest {
 
     private val targets = listOf("tiger", "river")
     private val page = listOf("the", "tiger", "swam", "in", "the", "river")
-    private val good = "FEEDBACK: Well done!\nQUESTION: Where was the tiger?\nSTORY: The tiger saw a river. The river was big."
+    private val good = "FEEDBACK: Well done! Let's practise tiger.\nQUESTION: Where was the tiger?\nSTORY: The tiger saw a river. The river was big."
 
     @Test
     fun `uses the model's plan when its story passes the check`() {
         val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> good })
         assertEquals(CoachSource.AI, plan.source)
-        assertEquals("Well done!", plan.feedback)
+        assertEquals("Well done! Let's practise tiger.", plan.feedback)
+    }
+
+    @Test
+    fun `replaces praise that names none of the practice words`() {
+        val offWord = "FEEDBACK: Let's practise the word see.\nQUESTION: Where was the tiger?\nSTORY: The tiger saw a river. The river was big."
+        val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> offWord })
+        assertEquals(BuiltInCoach.plan(ReadingLanguage.ENGLISH, targets).feedback, plan.feedback)
     }
 
     @Test
@@ -219,11 +226,11 @@ class CoachPlannerTest {
     @Test
     fun `retries once, then keeps the model's words around the built-in story`() {
         var calls = 0
-        val badStory = "FEEDBACK: Nice!\nQUESTION: Who swam?\nSTORY: A cat sat."
+        val badStory = "FEEDBACK: Nice try with river!\nQUESTION: Who swam?\nSTORY: A cat sat."
         val plan = CoachPlanner.plan(ReadingLanguage.ENGLISH, page, targets, { true }, CoachWriter { _, _ -> calls++; badStory })
         assertEquals(CoachPlanner.ATTEMPTS, calls)
         assertEquals(CoachSource.BUILT_IN, plan.source)
-        assertEquals("Nice!", plan.feedback)
+        assertEquals("Nice try with river!", plan.feedback)
         assertEquals("Who swam?", plan.question)
         assertEquals(BuiltInCoach.plan(ReadingLanguage.ENGLISH, targets).story, plan.story)
     }

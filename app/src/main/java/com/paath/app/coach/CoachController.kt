@@ -18,6 +18,7 @@ import com.paath.app.asr.SpeechModels
 import com.paath.app.llm.CoachModelStore
 import com.paath.app.llm.LlmCoach
 import com.paath.app.speech.Speaker
+import com.paath.app.speech.VoiceModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -48,7 +49,8 @@ class CoachController(
     private val speech: SpeechModels,
 ) {
     private val modelStore = CoachModelStore(app)
-    private val speaker = Speaker(app)
+    private val voiceStore = VoiceModelStore(app)
+    private val speaker = Speaker(app, voiceStore)
     private val llmLock = Mutex()
     private var llm: LlmCoach? = null
 
@@ -61,10 +63,23 @@ class CoachController(
     private var lastWordAt = 0L
     private var heardCount = 0
 
-    fun initialModelState(): CoachModelState = when {
-        !modelStore.isSupported -> CoachModelState.Unsupported
-        modelStore.isReady() -> CoachModelState.Ready
-        else -> CoachModelState.Missing
+    fun initialModelState(): CoachModelState {
+        val missing = missingBytes()
+        return when {
+            !modelStore.isSupported -> CoachModelState.Unsupported
+            missing == 0L -> CoachModelState.Ready
+            else -> CoachModelState.Missing(
+                sizeMb = (missing / BYTES_PER_MB).toInt(),
+                voiceOnly = modelStore.isReady(),
+            )
+        }
+    }
+
+    /** What the AI coach still needs to download: its model and its natural voice. */
+    private fun missingBytes(): Long {
+        val model = if (modelStore.isReady()) 0L else CoachModelStore.SIZE_BYTES
+        val voice = if (!voiceStore.isSupported || voiceStore.isReady()) 0L else VoiceModelStore.SIZE_BYTES
+        return model + voice
     }
 
     fun open() {
@@ -74,6 +89,7 @@ class CoachController(
         val language = current.language
         val statuses = current.statuses
         state.update { it.copy(stage = Stage.COACH, coach = CoachState()) }
+        speaker.warmUp(language)
         prepareJob?.cancel()
         prepareJob = scope.launch {
             try {
@@ -106,6 +122,7 @@ class CoachController(
                     )
                 }
                 speaker.say(plan.feedback, language)
+                speaker.prepareWords(targets, language)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
@@ -156,7 +173,6 @@ class CoachController(
     fun close() {
         stopListening()
         prepareJob?.cancel()
-        speaker.stop()
         state.update { it.copy(stage = Stage.PAGE, coach = null) }
         releaseModel()
     }
@@ -166,8 +182,9 @@ class CoachController(
         releaseModel()
     }
 
-    /** Frees the model's memory once the coach closes; reading a page never has it loaded. */
+    /** Frees the models' memory once the coach closes; reading a page never has them loaded. */
     private fun releaseModel() {
+        speaker.release()
         scope.launch(NonCancellable + Dispatchers.IO) {
             llmLock.withLock {
                 llm?.close()
@@ -179,9 +196,24 @@ class CoachController(
     fun downloadModel() {
         if (downloadJob?.isActive == true || !modelStore.isSupported) return
         downloadJob = scope.launch {
+            val total = missingBytes().coerceAtLeast(1L)
+            var doneBytes = 0L
             state.update { it.copy(coachModel = CoachModelState.Downloading(0f)) }
-            val result = modelStore.download { progress ->
-                state.update { it.copy(coachModel = CoachModelState.Downloading(progress)) }
+            // One progress bar across both downloads, weighted by size.
+            suspend fun part(size: Long, download: suspend ((Float) -> Unit) -> Result<Unit>): Result<Unit> {
+                val result = download { progress ->
+                    val overall = (doneBytes + progress * size) / total
+                    state.update { it.copy(coachModel = CoachModelState.Downloading(overall)) }
+                }
+                doneBytes += size
+                return result
+            }
+            var result = Result.success(Unit)
+            if (!modelStore.isReady()) {
+                result = part(CoachModelStore.SIZE_BYTES, modelStore::download)
+            }
+            if (result.isSuccess && voiceStore.isSupported && !voiceStore.isReady()) {
+                result = part(VoiceModelStore.SIZE_BYTES, voiceStore::download)
             }
             state.update {
                 it.copy(
@@ -193,6 +225,7 @@ class CoachController(
             }
         }
     }
+
 
     fun startPractice() {
         val current = state.value
@@ -330,5 +363,6 @@ class CoachController(
 
     private companion object {
         const val TAG = "PaathCoach"
+        const val BYTES_PER_MB = 1_000_000L
     }
 }

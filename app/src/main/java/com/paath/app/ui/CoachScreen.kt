@@ -37,7 +37,6 @@ import com.paath.app.ReadingEvent
 import com.paath.app.ReadingState
 import com.paath.app.align.WordStatus
 import com.paath.app.coach.CoachSource
-import com.paath.app.llm.CoachModelStore
 
 /** Practise the missed words: feedback, a practice story to read aloud, then the re-score. */
 @Composable
@@ -51,7 +50,7 @@ fun CoachScreen(state: ReadingState, onEvent: (ReadingEvent) -> Unit) {
             StepRow(coach.phase)
             if (coach.targets.isNotEmpty()) TargetWords(coach.targets, coach.phase != CoachPhase.LISTENING, onEvent)
             if (coach.phase == CoachPhase.PREPARING) {
-                Preparing(usesModel = state.coachModel == CoachModelState.Ready)
+                Preparing(usesModel = state.coachModel.hasModel())
             } else {
                 coach.plan?.let { plan ->
                     Feedback(
@@ -200,14 +199,20 @@ private fun Result(coach: CoachState) {
     }
 }
 
+private fun CoachModelState.hasModel() =
+    this == CoachModelState.Ready || (this is CoachModelState.Missing && voiceOnly)
+
 @Composable
 private fun CoachModelCard(modelState: CoachModelState, onEvent: (ReadingEvent) -> Unit) {
     when (modelState) {
         CoachModelState.Unsupported, CoachModelState.Ready -> Unit
-        CoachModelState.Missing -> OutlinedButton(
+        is CoachModelState.Missing -> OutlinedButton(
             onClick = { onEvent(ReadingEvent.DownloadCoachModel) },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Get the AI coach (${CoachModelStore.SIZE_MB} MB, once, on Wi-Fi)") }
+        ) {
+            val what = if (modelState.voiceOnly) "the coach's natural voice" else "the AI coach and its voice"
+            Text("Get $what (${modelState.sizeMb} MB, once, on Wi-Fi)")
+        }
         is CoachModelState.Downloading -> Column {
             Text("Downloading the AI coach… ${(modelState.progress * 100).toInt()}%")
             LinearProgressIndicator(progress = { modelState.progress }, modifier = Modifier.fillMaxWidth())

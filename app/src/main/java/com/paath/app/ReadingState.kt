@@ -17,7 +17,11 @@ sealed interface ModelState {
 sealed interface CoachModelState {
     /** The phone isn't 64-bit ARM, so the built-in coach is used. */
     data object Unsupported : CoachModelState
-    data object Missing : CoachModelState
+    /**
+     * Something is not on the phone yet; [sizeMb] is what the download still needs. With
+     * [voiceOnly] the AI model is there and only its natural voice is missing.
+     */
+    data class Missing(val sizeMb: Int, val voiceOnly: Boolean = false) : CoachModelState
     data class Downloading(val progress: Float) : CoachModelState
     data object Ready : CoachModelState
     data class Failed(val reason: String) : CoachModelState
@@ -64,7 +68,7 @@ data class ReadingState(
     val isListening: Boolean = false,
     val score: ReadingScore? = null,
     val message: String? = null,
-    val coachModel: CoachModelState = CoachModelState.Missing,
+    val coachModel: CoachModelState = CoachModelState.Missing(sizeMb = 0),
     val coach: CoachState? = null,
 )
 

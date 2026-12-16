@@ -30,8 +30,10 @@ airplane mode.
    LiteRT-LM (`llm/`) and writes one line of praise, one question about the page, and a
    three-sentence story that uses exactly those words. The story is rejected unless it contains
    every target word and only words the speech model knows. If it fails twice, or the AI coach
-   isn't downloaded, a built-in story is used instead. The phone's text-to-speech reads the
-   praise aloud, and the child taps a word to hear it. The child then reads the story aloud and
+   isn't downloaded, a built-in story is used instead. The praise is read aloud, and the child
+   taps a word to hear it said slowly. English uses a natural Indian voice that runs on the
+   phone (Kokoro-82M int8 through sherpa-onnx, `speech/`, a one-time 132 MB download); Hindi,
+   and English before the voice is downloaded, use the phone's own text-to-speech. The child then reads the story aloud and
    is re-scored: "Now: 3 of 4 words right". The model loads only when the coach opens and is
    freed when it closes, so reading a page never has it in memory.
 
@@ -80,6 +82,12 @@ plan in about 2 s. The full loop worked: AI story with the two missed words, rea
 only lets an app load when the manifest declares it (`<uses-native-library>`); without it the
 first reply fails, so the model now moves to the CPU if a GPU reply ever fails.
 
+**Natural voice on the same phone (2026-12-16):** the voice loads in about 2 s, alongside the
+AI model, and the first sound of a praise line comes about 2.5 s after the plan appears. The
+practice words are spoken ahead of time and kept, so tapping a word, or replaying the praise,
+plays at once. Speech stops the moment practice starts, so the coach's voice never reaches the
+microphone.
+
 Known limits: numerals and words missing from the model's vocabulary always show as misread;
 the photo is frozen rather than live AR tracking; the coach is tested on one phone, in English
 only so far.
@@ -93,6 +101,9 @@ only so far.
 | [JNA](https://github.com/java-native-access/jna) | Native bridge used by Vosk | Apache-2.0 / LGPL-2.1 |
 | [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (`litertlm-android`) | On-device LLM runtime for the coach | Apache-2.0 |
 | [Qwen3-1.7B](https://huggingface.co/litert-community/Qwen3-1.7B) (LiteRT-LM int4 build) | Coach language model, downloaded on demand | Apache-2.0 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Android library, JitPack) | On-device speech synthesis runtime for the coach's voice | Apache-2.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) v1.0 int8 ([sherpa-onnx build](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)), voice `hf_alpha` | Coach's English voice, downloaded on demand | Apache-2.0 |
+| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) | Unpacks the voice download | Apache-2.0 |
 | [Google ML Kit Text Recognition v2](https://developers.google.com/ml-kit/vision/text-recognition/v2) | On-device OCR (Latin + Devanagari) | ML Kit Terms of Service |
 | AndroidX (CameraX, Compose, Lifecycle), Kotlin coroutines | App framework | Apache-2.0 |
 

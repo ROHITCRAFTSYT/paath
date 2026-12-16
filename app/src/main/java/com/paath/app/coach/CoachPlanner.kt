@@ -48,8 +48,8 @@ object CoachPlanner {
      * Keeps the model's praise only when it can be trusted; otherwise the child hears the
      * built-in line. A 1.7B model's Hindi praise is often garbled (its stories and questions
      * hold up), and in English it sometimes names the wrong word ("practise the word
-     * sleeping" when sleeping was read right), so praise naming a page word that isn't a
-     * practice word is dropped.
+     * sleeping" when sleeping was read right, or "see" for "saw"), so English praise is kept
+     * only when it names a practice word and no other word from the page.
      */
     private fun withSafeFeedback(
         plan: CoachPlan,
@@ -59,9 +59,10 @@ object CoachPlanner {
         targets: List<String>,
     ): CoachPlan {
         val offTarget = pageWords.toSet() - targets.toSet() - PracticeTargets.FUNCTION_WORDS
-        val namesWrongWord = TextNormalizer.tokenize(plan.feedback).any { it in offTarget }
+        val said = TextNormalizer.tokenize(plan.feedback)
+        val trusted = said.any { it in targets } && said.none { it in offTarget }
         return when {
-            language == ReadingLanguage.HINDI || namesWrongWord -> plan.copy(feedback = builtIn.feedback)
+            language == ReadingLanguage.HINDI || !trusted -> plan.copy(feedback = builtIn.feedback)
             else -> plan
         }
     }

@@ -31,6 +31,12 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        jniLibs {
+            // The coach's voice runs on 64-bit phones only; its 32-bit libraries are dead weight.
+            excludes += listOf("lib/armeabi-v7a/libsherpa-onnx-*.so", "lib/armeabi-v7a/libonnxruntime.so")
+        }
+    }
 }
 
 dependencies {
@@ -63,6 +69,11 @@ dependencies {
 
     // On-device LLM for the practice coach: runs Qwen3-1.7B (int4) on the phone (Apache-2.0)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
+
+    // Natural on-device voice for the coach: Kokoro-82M through sherpa-onnx (Apache-2.0)
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4")
+    // Unpacks the voice's .tar.bz2 download (Apache-2.0)
+    implementation("org.apache.commons:commons-compress:1.27.1")
 
     testImplementation("junit:junit:4.13.2")
 }
