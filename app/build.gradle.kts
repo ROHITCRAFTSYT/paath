@@ -12,8 +12,8 @@ android {
         applicationId = "com.paath.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-spike"
+        versionCode = 2
+        versionName = "0.2.0"
         // Real phones only; keeps the APK small (Vosk ships native code per ABI).
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
