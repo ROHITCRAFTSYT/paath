@@ -20,7 +20,14 @@ import java.io.File
  */
 class NeuralVoice private constructor(private val tts: OfflineTts) : AutoCloseable {
 
-    private val track: AudioTrack = AudioTrack.Builder()
+    /**
+     * The track playing the current line. A new one is made for every line: on ColorOS a
+     * track that has been paused stays faded to silence even after play() and setVolume().
+     * Written on the worker thread under [lock]; [interrupt] reads it under [lock].
+     */
+    private var track: AudioTrack = newTrack()
+
+    private fun newTrack(): AudioTrack = AudioTrack.Builder()
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -90,13 +97,13 @@ class NeuralVoice private constructor(private val tts: OfflineTts) : AutoCloseab
     }
 
     /**
-     * Drops anything left in the track (a slice can slip in just as [interrupt] runs) so the
-     * old line never leaks into the new one.
+     * Starts each line on a new track, so nothing left from the old line (a slice can slip in
+     * just as [interrupt] runs) leaks into it, and no ColorOS fade-out carries over.
      */
     private fun startFresh() = synchronized(lock) {
         if (released) return
-        track.pause()
-        track.flush()
+        track.release()
+        track = newTrack()
         track.play()
     }
 
